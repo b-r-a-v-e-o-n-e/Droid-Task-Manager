@@ -29,3 +29,7 @@ python3 tests/check_cpu_access.py
 python3 tests/check_shizuku_mock.py
 
 python3 tests/check_icon_resources.py
+# Read-only boot candidate classification and filtering.
+javac --release 17 -d "$tmp" app/src/main/java/org/widelogic/droidtask/StartupPolicy.java tests/StartupPolicyTest.java
+java -cp "$tmp" org.widelogic.droidtask.StartupPolicyTest
+python3 tests/check_startup.py

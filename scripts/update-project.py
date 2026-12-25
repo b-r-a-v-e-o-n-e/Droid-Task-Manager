@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the 1.2.0 changes only to matching 1.1.0 files or already updated files."""
+"""Apply the 1.4.0 changes only to matching 1.3.0 files or already updated files."""
 import hashlib
 import json
 from pathlib import Path
@@ -34,7 +34,7 @@ for relative, old in manifest.items():
 if not pending:
     print('Already up to date.')
     sys.exit(0)
-backup = Path(tempfile.mkdtemp(prefix='droidtask-1.2.0-backup-'))
+backup = Path(tempfile.mkdtemp(prefix='droidtask-1.4.0-backup-'))
 for _, b in pending:
     if b.exists():
         saved = backup / b.relative_to(dst)
