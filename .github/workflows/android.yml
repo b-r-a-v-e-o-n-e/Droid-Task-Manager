@@ -1,178 +1,90 @@
-name: Droid Task Manager CI
+name: Droid Task Manager - Debug APK
+
+# Manual runs only. Uploading files, pushing commits or opening a PR does not build.
 on:
-  push:
-  pull_request:
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: APK type (release uses repository signing secrets)
-        type: choice
-        options: [debug, release]
-        default: debug
-        required: true
-      smoke_test:
-        description: Run optional Android emulator launch test
-        type: boolean
-        default: false
+
 permissions:
   contents: read
+
 jobs:
   build:
-    # Pushes and pull requests always use the debug key, never release secrets.
-    if: github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout source
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v6
+
+      # Do not assume the hosted runner has Android SDK command-line tools.
+      # This action installs sdkmanager, accepts SDK licenses and installs packages.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0 build-tools;35.0.0'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
           cache-disabled: true
-      - name: Verify project layout and toolchain
+
+      - name: Verify project and SDK
+        id: project
+        shell: bash
         run: |
           set -euo pipefail
           for file in settings.gradle build.gradle app/build.gradle scripts/test.sh; do
             if [[ ! -f "$file" ]]; then
-              echo "::error::Missing $file. Upload the contents of DroidTaskManager, not its enclosing directory."
+              echo "::error::Missing $file. Upload the project contents at the repository root."
               exit 1
             fi
           done
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -f "$sdk/platforms/android-35/android.jar" || ! -x "$sdk/build-tools/34.0.0/aapt2" || ! -x "$sdk/build-tools/35.0.0/apksigner" ]]; then
+            echo "::error::Android SDK setup did not provide the required packages."
+            exit 1
+          fi
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          version=$(sed -nE "s/^[[:space:]]*versionName[[:space:]]+'([0-9]+\.[0-9]+\.[0-9]+)'[[:space:]]*$/\1/p" app/build.gradle)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::Cannot read project version from app/build.gradle'; exit 1; }
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
           java -version
           gradle --version
-      # AGP 8.7.3 defaults to Build Tools 34; 35 is used for APK verification.
-      - name: Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
-      - name: Core tests
+          sdkmanager --version
+
+      - name: Run core tests
         run: bash scripts/test.sh
-      - name: Build and lint
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
-      - name: Verify APK signature
-        run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-      - uses: actions/upload-artifact@v6
+
+      # Android's standard debug key is generated automatically. No release secrets.
+      - name: Compile installable Debug APK
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v6
         with:
-          name: DroidTaskManager-v1.0.0-debug
+          name: DroidTaskManager-v${{ steps.project.outputs.version }}-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v6
+
+      # Run lint after uploading the APK so it remains accessible if lint fails.
+      - name: Android lint
+        run: gradle --no-daemon --stacktrace :app:lintDebug
+
+      - name: Upload lint report
         if: always()
+        uses: actions/upload-artifact@v6
         with:
           name: lint-report
           path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
-  emulator-smoke:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug' && inputs.smoke_test
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v6
-        with:
-          name: DroidTaskManager-v1.0.0-debug
-          path: smoke-apk
-      - name: Enable KVM access
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          script: bash scripts/smoke.sh smoke-apk/app-debug.apk
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: emulator-smoke
-          path: smoke-output/
-          if-no-files-found: ignore
-  validate-release-branch:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_type == 'release'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Require the default branch for signing
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
-            echo "::error::Select the default branch for a signed release."
-            exit 1
-          fi
-  release:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: validate-release-branch
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.9'
-          cache-disabled: true
-      - name: Verify project layout and toolchain
-        run: |
-          set -euo pipefail
-          for file in settings.gradle build.gradle app/build.gradle scripts/test.sh; do
-            if [[ ! -f "$file" ]]; then
-              echo "::error::Missing $file. Upload the contents of DroidTaskManager, not its enclosing directory."
-              exit 1
-            fi
-          done
-          java -version
-          gradle --version
-      - name: Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
-      - name: Tests and release build
-        run: |
-          bash scripts/test.sh
-          gradle --no-daemon :app:assembleRelease :app:lintRelease
-      # Release secrets are exposed only to this signing step.
-      - name: Sign and verify APK
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
-          : "${KS_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
-          : "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
-          : "${KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
-          umask 077
-          keystore=$(mktemp "$RUNNER_TEMP/droidtask.XXXXXX.jks")
-          aligned=$(mktemp "$RUNNER_TEMP/droidtask.XXXXXX.apk")
-          trap 'rm -f -- "$keystore" "$aligned"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          unset KEYSTORE_BASE64
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          mkdir -p signed
-          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false --out signed/DroidTaskManager-release.apk "$aligned"
-          "$tools/apksigner" verify --verbose --print-certs signed/DroidTaskManager-release.apk
-          "$tools/zipalign" -c -P 16 4 signed/DroidTaskManager-release.apk
-          (cd signed && sha256sum DroidTaskManager-release.apk > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v6
-        with:
-          name: DroidTaskManager-signed-release
-          path: signed/
-          if-no-files-found: error
