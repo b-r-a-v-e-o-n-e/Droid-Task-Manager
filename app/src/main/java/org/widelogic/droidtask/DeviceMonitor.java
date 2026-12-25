@@ -12,6 +12,7 @@ import java.io.*;
 import java.util.*;
 
 final class DeviceMonitor {
+    // Keep unavailable values distinct from measured zero values.
     record Row(int pid,int uid,long rss,double cpu,long start,String name,String pkg,int importance) {}
     record App(String name,String pkg,boolean system,long last,long foreground) {}
     record Sample(long ram,long available,long storage,long free,int battery,double temp,String power,double cpu,double rx,double tx,long uptime,int cores,long selfPss,List<Row> rows,String source) {}
@@ -21,6 +22,7 @@ final class DeviceMonitor {
     DeviceMonitor(Context c){this.c=c.getApplicationContext();am=(ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE);pm=c.getPackageManager();}
     boolean usageAllowed(){try{AppOpsManager a=(AppOpsManager)c.getSystemService(Context.APP_OPS_SERVICE);return a.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;}catch(Exception e){return false;}}
     private String cpuLine(){try(BufferedReader r=new BufferedReader(new FileReader("/proc/stat"))){return r.readLine();}catch(Exception e){return null;}}
+    // Collect one snapshot; deltas use monotonic elapsed time.
     Sample sample(boolean root){
         ActivityManager.MemoryInfo m=new ActivityManager.MemoryInfo();am.getMemoryInfo(m);
         StatFs fs=new StatFs(Environment.getDataDirectory().getPath());
@@ -34,6 +36,7 @@ final class DeviceMonitor {
         double down=Metrics.rate(lastRx,rx,now-lastTime),up=Metrics.rate(lastTx,tx,now-lastTime);lastRx=rx;lastTx=tx;lastTime=now;
         if(root!=lastRoot){lastCpu=null;lastTicks.clear();lastRoot=root;}
         Metrics.Cpu current=Metrics.cpu(cpuLine()); List<Row> rows=new ArrayList<>();String source="Android API · limited visibility";
+        // ROOT is explicitly enabled by the user; fall back to Android APIs on failure.
         if(root){
             String command="id -u; head -n 1 /proc/stat; echo __PS__; ps -A -o PID,UID,RSS,NAME; echo __STAT__; for f in /proc/[0-9]*/stat; do if read -r line < \"$f\" 2>/dev/null; then printf '%s\\n' \"$line\"; fi; done";
             RootShell.Result result=RootShell.run(command,8);
@@ -63,6 +66,7 @@ final class DeviceMonitor {
         android.os.Debug.MemoryInfo own=new android.os.Debug.MemoryInfo();android.os.Debug.getMemoryInfo(own);
         return new Sample(m.totalMem,m.availMem,fs.getTotalBytes(),fs.getAvailableBytes(),battery,t==Integer.MIN_VALUE?Double.NaN:t/10.0,power,cpu,down,up,now,Runtime.getRuntime().availableProcessors(),own.getTotalPss()*1024L,rows,source);
     }
+    // Usage statistics require separate user authorization.
     List<App> apps(){
         Map<String,UsageStats> stats=new HashMap<>();boolean allowed=usageAllowed();long end=System.currentTimeMillis();
         if(allowed)try{UsageStatsManager us=(UsageStatsManager)c.getSystemService(Context.USAGE_STATS_SERVICE);stats=us.queryAndAggregateUsageStats(end-86400000L,end);if(stats==null)stats=new HashMap<>();}catch(Exception ignored){}

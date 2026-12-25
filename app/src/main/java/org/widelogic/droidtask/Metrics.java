@@ -8,6 +8,7 @@ public final class Metrics {
     public record Cpu(long total, long idle) {}
     public record Proc(int pid, int uid, long rssKb, String name) {}
     public record Ticks(int pid, long ticks, long start) {}
+    // Ignore guest time because it is already included in user/nice counters.
     public static Cpu cpu(String line) {
         if (line == null) return null;
         String[] x = line.trim().split("\\s+");
@@ -36,6 +37,7 @@ public final class Metrics {
             try{int pid=Integer.parseInt(x[0]),uid=Integer.parseInt(x[1]);long rss=x[2].equals("-")?-1:Long.parseLong(x[2]);if(pid>0&&uid>=0)out.add(new Proc(pid,uid,rss,x[3]));}catch(NumberFormatException ignored){}
         } return out;
     }
+    // Process names may contain spaces or parentheses; split after the final parenthesis.
     public static Ticks stat(String line){
         if(line==null)return null; int l=line.indexOf('('),r=line.lastIndexOf(')'); if(l<1||r<l)return null;
         try{int pid=Integer.parseInt(line.substring(0,l).trim());String[] f=line.substring(r+1).trim().split("\\s+");long ticks=Math.addExact(Long.parseLong(f[11]),Long.parseLong(f[12]));return new Ticks(pid,ticks,Long.parseLong(f[19]));}catch(RuntimeException e){return null;}

@@ -4,6 +4,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
+// Run bounded subprocesses through the existing su provider.
 final class RootShell {
     record Result(int code,String text) {boolean ok(){return code==0;}}
     static Result run(String command,int seconds){

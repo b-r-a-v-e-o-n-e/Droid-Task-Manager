@@ -1,0 +1,16 @@
+Droid Task Manager 1.0.0 — CI Fix 2
+Local verification results (2026-12-25)
+
+PASS: 44 Java core assertions (javac --release 17, JDK 21).
+PASS: 3 mock su subprocess assertions.
+PASS: Java syntax parsed for all 5 application source files.
+PASS: YAML structure, manual job routing guards, release-only secret scope.
+PASS: Bash syntax for 11 inline workflow blocks and all 5 shell scripts.
+PASS: XML parsing for all Android XML resources and manifest.
+PASS: No Cyrillic in project documentation and text source files.
+PASS: Java source comparison to CI Fix 1 (only English comment additions).
+PASS: Gradle build files and Android manifest unchanged from CI Fix 1.
+PASS: Updater migration on a temporary clone: legacy workflows removed, originals backed up, unrelated workflow and custom ignore rules preserved, repeat application idempotent, wrong root rejected.
+PASS: Simulated signing shell with mock zipalign/apksigner, SHA256 verification, temporary-file cleanup, missing-secret failure. This is not a real cryptographic signature test.
+
+NOT RUN: Android compile/resource linking/lint, real APK signing, hosted GitHub workflow, emulator and device/ROOT integration. Gradle and Android SDK are absent; network DNS resolution for the Gradle download failed. Real signing requires the user's private key, which was not requested or accessed.

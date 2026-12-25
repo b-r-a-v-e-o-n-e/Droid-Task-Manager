@@ -16,6 +16,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
+    // The main thread owns the UI; a single worker serializes monitoring and ROOT requests.
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private DeviceMonitor monitor; private android.content.SharedPreferences prefs;
@@ -29,12 +30,14 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){active=false;handler.removeCallbacks(ticker);super.onPause();}
     @Override protected void onDestroy(){active=false;handler.removeCallbacksAndMessages(null);worker.shutdownNow();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);build();}
+    // Stop polling in the background and avoid overlapping snapshots.
     private void poll(){
         if(!active||busy||worker.isShutdown())return;busy=true;boolean selectedRoot=root;boolean loadApps=!appsLoaded||(tab==2&&SystemClock.elapsedRealtime()-appsAt>20000);
         worker.execute(()->{DeviceMonitor.Sample s=null;List<DeviceMonitor.App> a=null;String error=null;try{s=monitor.sample(selectedRoot);if(loadApps)a=monitor.apps();}catch(Exception e){error=e.getClass().getSimpleName()+": "+e.getMessage();}final DeviceMonitor.Sample result=s;final List<DeviceMonitor.App> newApps=a;final String err=error;
             handler.post(()->{busy=false;if(isDestroyed())return;if(newApps!=null){apps=newApps;appsLoaded=true;appsAt=SystemClock.elapsedRealtime();}if(selectedRoot==root&&result!=null){sample=result;push(cpuHistory,result.cpu());push(ramHistory,Metrics.percent(result.ram()-result.available(),result.ram()));push(rxHistory,result.rx());push(txHistory,result.tx());}if(err!=null)status.setText("Sampling error: "+err);else updateStatus();if(active){if(err==null)render(false);handler.removeCallbacks(ticker);handler.postDelayed(ticker,selectedRoot==root?interval:0);}});
         });
     }
+    // Keep a bounded history for each chart.
     private static void push(List<Double> l,double v){l.add(v);if(l.size()>60)l.remove(0);}
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private int color(String s){return Color.parseColor(s);}
