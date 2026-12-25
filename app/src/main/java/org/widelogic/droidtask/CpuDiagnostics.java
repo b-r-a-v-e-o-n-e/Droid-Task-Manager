@@ -24,6 +24,8 @@ final class CpuDiagnostics {
     static Map<Integer,Metrics.Cpu> cores(String raw){Map<Integer,Metrics.Cpu> out=new TreeMap<>();if(raw==null)return out;for(String line:raw.split("\\R")){String[] v=line.trim().split("\\s+",2);if(v.length!=2||!v[0].matches("cpu[0-9]+"))continue;try{int id=Integer.parseInt(v[0].substring(3));Metrics.Cpu cpu=Metrics.cpu("cpu "+v[1]);if(cpu!=null&&id<256)out.put(id,cpu);}catch(NumberFormatException ignored){}}return out;}
     static Map<Integer,Long> frequencies(String raw){Map<Integer,Long> out=new TreeMap<>();if(raw==null)return out;for(String line:raw.split("\\R")){String[] v=line.trim().split("\\s+");if(v.length!=2)continue;try{int id=Integer.parseInt(v[0]);long f=Long.parseLong(v[1]);if(id>=0&&id<256&&f>0)out.put(id,f);}catch(NumberFormatException ignored){}}return out;}
     static double ownPercent(long previous,long current,long millis,int cores){return previous<0||current<previous||millis<=0||cores<=0?Double.NaN:Math.min(100,100.0*(current-previous)/millis/cores);}
+
+    static double relative(long current,long peak){return current<=0||peak<=0?Double.NaN:Math.max(0,Math.min(100,100.0*current/peak));}
     // Real elapsed timestamps; missing periods stay gaps rather than zero.
     static final class History {
         private final TreeMap<Long,Double> values=new TreeMap<>();
