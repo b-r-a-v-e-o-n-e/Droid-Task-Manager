@@ -2,6 +2,10 @@
 
 Native Android system monitor with a dashboard, process table and installed application manager. No Internet permission, analytics, external UI libraries or persistent background monitoring service. English UI, README in Bulgarian. Android 8.0 (API 26) and above; target API 34, compile API 35. Java 17, Android Gradle Plugin 8.7.3, Gradle 8.9.
 
+## CI fix 1
+
+Използвай приложените `.github/workflows/android.yml` и `release-signing.yml`, не стандартния GitHub Android template. Изтрий/деактивирай стария workflow с `chmod +x gradlew`. Виж `CI-FIX.md` за корекция и release подписване.
+
 ## Компилация в GitHub
 
 1. Създай празно GitHub repository, без автоматично добавяне на README, ако ще използваш git push.
