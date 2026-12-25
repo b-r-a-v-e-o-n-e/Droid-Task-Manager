@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+javac --release 17 -d "$tmp" app/src/main/java/org/widelogic/droidtask/Metrics.java tests/MetricsTest.java
+java -cp "$tmp" MetricsTest
+javac --release 17 -d "$tmp" tests/SourceSyntax.java app/src/main/java/org/widelogic/droidtask/RootShell.java tests/RootShellTest.java
+java -cp "$tmp" SourceSyntax app/src/main/java
+mkdir -p "$tmp/mock"
+cat > "$tmp/mock/su" <<'MOCK'
+#!/bin/sh
+[ "$1" = '-c' ] || exit 99
+case "$2" in
+ success) echo 0;;
+ failure) echo denied >&2; exit 7;;
+ slow) exec sleep 5;;
+ *) exit 98;;
+esac
+MOCK
+chmod +x "$tmp/mock/su"
+PATH="$tmp/mock:$PATH" java -cp "$tmp" org.widelogic.droidtask.RootShellTest
