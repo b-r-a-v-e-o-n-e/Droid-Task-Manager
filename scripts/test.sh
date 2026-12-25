@@ -27,3 +27,5 @@ javac --release 17 -d "$tmp" app/src/main/java/org/widelogic/droidtask/{Metrics,
 java -cp "$tmp" org.widelogic.droidtask.CpuDiagnosticsTest
 python3 tests/check_cpu_access.py
 python3 tests/check_shizuku_mock.py
+
+python3 tests/check_icon_resources.py
